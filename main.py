@@ -214,11 +214,13 @@ async def compose_passport(
 
 
 @app.get("/health")
+@app.head("/health")
 def health():
     return {"status": "ok"}
 
 
 @app.get("/")
+@app.head("/")
 def serve_frontend():
     return FileResponse(os.path.join(os.path.dirname(__file__), "index.html"))
 
