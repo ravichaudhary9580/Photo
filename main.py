@@ -17,7 +17,14 @@ app = FastAPI(title="Passport Photo Maker API")
 
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
-session = new_session("u2net")
+_session = None
+
+def get_session():
+    global _session
+    if _session is None:
+        print("Downloading or loading AI model for the first time...")
+        _session = new_session("u2net")
+    return _session
 
 ALLOWED_TYPES = {"image/jpeg", "image/png", "image/webp", "image/jpg"}
 MAX_SIZE_MB = 10
@@ -39,7 +46,7 @@ async def remove_background(file: UploadFile = File(...)):
         raise HTTPException(413, "File too large (max 10MB)")
     try:
         img = Image.open(io.BytesIO(data)).convert("RGBA")
-        result = remove(img, session=session, alpha_matting=True,
+        result = remove(img, session=get_session(), alpha_matting=True,
                         alpha_matting_foreground_threshold=240,
                         alpha_matting_background_threshold=10,
                         alpha_matting_erode_size=10)
@@ -282,3 +289,8 @@ def get_remote_photo(session_id: str):
     del REMOTE_SESSIONS[session_id]
     
     return Response(content=data, media_type=ctype)
+
+if __name__ == "__main__":
+    import uvicorn
+    port = int(os.environ.get("PORT", 8000))
+    uvicorn.run(app, host="0.0.0.0", port=port)
