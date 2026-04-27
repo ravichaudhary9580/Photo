@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Remote Shutter</title>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'DM Mono', monospace; background: #f5f3ee; min-height: 100vh; color: #1a1a18; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 1.5rem; text-align: center; }
+    h1 { font-size: 1.5rem; margin-bottom: 0.5rem; }
+    p { color: #6b6b65; font-size: 0.85rem; margin-bottom: 2rem; }
+    .btn { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; max-width: 300px; padding: 1rem; border-radius: 8px; font-family: inherit; font-size: 1rem; font-weight: 500; cursor: pointer; border: none; background: #1a1a18; color: #fff; position: relative; overflow: hidden; }
+    .btn input[type="file"] { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+    .btn:active { transform: scale(0.98); }
+    .status { margin-top: 1.5rem; font-size: 0.9rem; font-weight: 500; color: #4caf7d; min-height: 20px; }
+  </style>
+</head>
+<body>
+  <h1>Remote Shutter</h1>
+  <p>Capture a photo to send it directly to your computer screen.</p>
+  
+  <button class="btn">
+    📸 Take Photo
+    <input type="file" id="cameraInput" accept="image/*" capture="environment">
+  </button>
+  
+  <div class="status" id="statusText"></div>
+
+  <script>
+    const urlParams = new URLSearchParams(window.location.search);
+    const sessionId = urlParams.get('session_id');
+    const input = document.getElementById('cameraInput');
+    const statusText = document.getElementById('statusText');
+
+    if (!sessionId) {
+      statusText.style.color = '#e24b4a';
+      statusText.innerText = "Error: Invalid Session ID";
+      input.disabled = true;
+    }
+
+    input.addEventListener('change', async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+
+      statusText.style.color = '#1a1a18';
+      statusText.innerText = "Uploading to PC...";
+      
+      const fd = new FormData();
+      fd.append('file', file);
+
+      try {
+        const res = await fetch(`/remote-upload/${sessionId}`, {
+          method: 'POST',
+          body: fd
+        });
+        if (!res.ok) throw new Error('Upload failed');
+        statusText.style.color = '#4caf7d';
+        statusText.innerText = "✅ Sent! Check your computer.";
+      } catch (err) {
+        statusText.style.color = '#e24b4a';
+        statusText.innerText = "❌ Error: " + err.message;
+      }
+    });
+  </script>
+</body>
+</html>

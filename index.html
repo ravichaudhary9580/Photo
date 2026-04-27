@@ -1,0 +1,782 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Passport Photo Maker</title>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Fraunces:opsz,wght@9..144,300;9..144,500&display=swap" rel="stylesheet">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --ink: #1a1a18; --muted: #6b6b65; --surface: #f5f3ee;
+      --card: #fff; --border: rgba(0,0,0,0.1);
+      --radius: 14px; --radius-sm: 8px;
+    }
+    body { font-family: 'DM Mono', monospace; background: var(--surface); min-height: 100vh; color: var(--ink); }
+    .page { max-width: 1200px; margin: 0 auto; padding: 1.5rem 1rem 2rem; }
+
+    /* Layout wrapper */
+    .app-layout {
+      display: flex; gap: 1.5rem; flex-wrap: wrap; align-items: flex-start;
+    }
+    .preview-col {
+      flex: 1 1 400px; position: sticky; top: 1.5rem;
+    }
+    .tools-col {
+      flex: 1 1 500px;
+    }
+
+    header { text-align: center; margin-bottom: 1.5rem; }
+    header h1 { font-family: 'Fraunces', serif; font-weight: 300; font-size: clamp(2rem, 5vw, 2.8rem); letter-spacing: -0.03em; }
+    header h1 span { font-weight: 500; font-style: italic; }
+    header p { font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); margin-top: 0.4rem; }
+
+    /* Steps indicator */
+    .steps { display: flex; justify-content: center; gap: 0; margin-bottom: 1.25rem; }
+    .step-item { display: flex; align-items: center; gap: 0; }
+    .step-num {
+      width: 24px; height: 24px; border-radius: 50%; border: 1.5px solid var(--border);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 11px; background: var(--card); color: var(--muted); transition: all 0.2s;
+    }
+    .step-num.active { background: var(--ink); color: #fff; border-color: var(--ink); }
+    .step-num.done { background: #4caf7d; color: #fff; border-color: #4caf7d; }
+    .step-label { font-size: 10px; color: var(--muted); margin: 0 0.5rem; letter-spacing: 0.05em; text-transform: uppercase; }
+    .step-line { width: 32px; height: 1px; background: var(--border); }
+
+    /* Cards / panels */
+    .panel {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 1.25rem; margin-bottom: 0.75rem;
+    }
+    .panel-title { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin-bottom: 0.8rem; }
+
+    /* Drop zone */
+    .drop-zone {
+      position: relative; border: 1.5px dashed rgba(0,0,0,0.2);
+      border-radius: var(--radius); background: var(--card);
+      padding: 2rem 1.5rem; text-align: center; cursor: pointer;
+      transition: border-color 0.2s, background 0.2s;
+    }
+    .drop-zone:hover, .drop-zone.drag-over { border-color: var(--ink); background: #faf9f6; }
+    .drop-zone input[type="file"] { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; }
+    .drop-zone h2 { font-size: 15px; font-weight: 500; margin-bottom: 0.4rem; }
+    .drop-zone p  { font-size: 12px; color: var(--muted); }
+    .drop-zone .hint { font-size: 11px; color: #aaa; letter-spacing: 0.04em; display: block; margin-top: 0.5rem; }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 0.65rem 1.4rem; border-radius: var(--radius-sm);
+      font-family: 'DM Mono', monospace; font-size: 13px;
+      cursor: pointer; border: none; transition: opacity 0.15s, background 0.15s, transform 0.1s;
+      letter-spacing: 0.02em; text-decoration: none;
+    }
+    .btn:active { transform: scale(0.98); }
+    .btn:disabled { opacity: 0.4; cursor: not-allowed; transform: none; }
+    .btn-primary { background: var(--ink); color: #fff; }
+    .btn-primary:hover:not(:disabled) { opacity: 0.85; }
+    .btn-outline { background: transparent; color: var(--ink); border: 1px solid rgba(0,0,0,0.2); }
+    .btn-outline:hover { background: #ece9e3; }
+    .actions { display: flex; gap: 0.75rem; margin-top: 1.2rem; flex-wrap: wrap; align-items: center; }
+
+    /* Spinner */
+    .spinner-overlay {
+      display: none; position: absolute; inset: 0;
+      background: rgba(245,243,238,0.88); align-items: center;
+      justify-content: center; flex-direction: column; gap: 1rem; border-radius: var(--radius);
+    }
+    .spinner-overlay.active { display: flex; }
+    .spinner { width: 36px; height: 36px; border: 2px solid rgba(0,0,0,0.1); border-top-color: var(--ink); border-radius: 50%; animation: spin 0.8s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .spinner-label { font-size: 12px; color: var(--muted); }
+
+    /* Status */
+    .status { display: none; align-items: center; gap: 0.6rem; font-size: 12px; color: var(--muted); margin-top: 0.75rem; padding: 0.75rem 1rem; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-sm); }
+    .status.visible { display: flex; }
+    .status-dot { width: 7px; height: 7px; border-radius: 50%; background: #ccc; flex-shrink: 0; }
+    .status-dot.loading { background: #e6a817; animation: pulse 1s infinite; }
+    .status-dot.success { background: #4caf7d; }
+    .status-dot.error   { background: #e24b4a; }
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.35} }
+
+    /* Crop area */
+    .crop-container {
+      position: relative; display: inline-block;
+      max-width: 100%; cursor: crosshair; user-select: none;
+    }
+    .crop-container img { display: block; max-width: 100%; max-height: 280px; border-radius: var(--radius-sm); }
+    .crop-box {
+      position: absolute; border: 2px solid #fff;
+      box-shadow: 0 0 0 9999px rgba(0,0,0,0.45);
+      cursor: move;
+    }
+    .crop-handle {
+      position: absolute; width: 10px; height: 10px;
+      background: #fff; border-radius: 2px;
+    }
+    .crop-handle.tl { top: -5px; left: -5px; cursor: nw-resize; }
+    .crop-handle.tr { top: -5px; right: -5px; cursor: ne-resize; }
+    .crop-handle.bl { bottom: -5px; left: -5px; cursor: sw-resize; }
+    .crop-handle.br { bottom: -5px; right: -5px; cursor: se-resize; }
+
+    /* Preview grid */
+    .preview-wrap {
+      border-radius: var(--radius); border: 1px solid var(--border);
+      background: repeating-conic-gradient(#e0ddd5 0% 25%, transparent 0% 50%) 0 0/20px 20px;
+      min-height: 120px; display: flex; align-items: flex-start; justify-content: center; padding-top: 1rem;
+      overflow: hidden; position: relative;
+    }
+    .preview-wrap img { max-width: 100%; max-height: 280px; display: block; border-radius: var(--radius-sm); }
+
+    /* Options grid */
+    .opt-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+    @media (max-width: 520px) { .opt-grid { grid-template-columns: 1fr; } }
+    .opt-field label { font-size: 11px; color: var(--muted); letter-spacing: 0.05em; text-transform: uppercase; display: block; margin-bottom: 0.4rem; }
+    .opt-field input[type="text"],
+    .opt-field input[type="number"],
+    .opt-field select {
+      width: 100%; font-family: 'DM Mono', monospace; font-size: 13px;
+      border: 1px solid var(--border); border-radius: 6px;
+      padding: 0.45rem 0.7rem; background: var(--surface); color: var(--ink);
+    }
+    .opt-field input[type="color"] { width: 48px; height: 34px; border: 1px solid var(--border); border-radius: 6px; cursor: pointer; padding: 2px; background: var(--surface); }
+    .color-row { display: flex; align-items: center; gap: 0.5rem; }
+
+    /* BG swatches */
+    .swatches { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+    .swatch {
+      width: 32px; height: 32px; border-radius: 6px; cursor: pointer;
+      border: 2px solid transparent; transition: border-color 0.15s;
+    }
+    .swatch.active { border-color: var(--ink); }
+    .swatch.white  { background: #fff; box-shadow: inset 0 0 0 1px rgba(0,0,0,0.15); }
+    .swatch.black  { background: #111; }
+    .swatch.gray   { background: #b4b4b4; }
+    .swatch.blue   { background: #4372c4; }
+
+    /* Print sheet preview */
+    .sheet-preview { text-align: center; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; }
+    .sheet-preview img { max-width: 100%; max-height: 280px; border: 1px solid var(--border); border-radius: var(--radius-sm); box-shadow: 0 4px 20px rgba(0,0,0,0.08); margin-top: 1rem; }
+
+    .divider { height: 1px; background: var(--border); margin: 1.5rem 0 1rem; }
+    footer { text-align: center; font-size: 11px; color: #aaa; letter-spacing: 0.04em; }
+
+    /* Hidden */
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+<div class="page">
+
+  <header id="mainHeader">
+    <h1>passport.<br><span>photo maker.</span></h1>
+    <p>remove bg · crop · customize · print</p>
+  </header>
+
+  <!-- Step indicator -->
+  <div class="steps" id="stepsBar">
+    <div class="step-item">
+      <div class="step-num active" id="sn1">1</div>
+      <span class="step-label">upload</span>
+    </div>
+    <div class="step-line"></div>
+    <div class="step-item">
+      <div class="step-num" id="sn2">2</div>
+      <span class="step-label">crop</span>
+    </div>
+    <div class="step-line"></div>
+    <div class="step-item">
+      <div class="step-num" id="sn3">3</div>
+      <span class="step-label">customize</span>
+    </div>
+    <div class="step-line"></div>
+    <div class="step-item">
+      <div class="step-num" id="sn4">4</div>
+      <span class="step-label">print</span>
+    </div>
+  </div>
+
+  <!-- ── STEP 1: Upload ── -->
+  <div id="step1">
+    <div class="drop-zone" id="dropZone">
+      <input type="file" id="fileInput" accept="image/png,image/jpeg,image/webp">
+      <h2>Drop your photo here</h2>
+      <p>or click to browse</p>
+      <span class="hint">PNG · JPG · WEBP &nbsp;·&nbsp; up to 10MB</span>
+    </div>
+
+    <div style="text-align: center; margin-top: 1rem;" id="cameraButtonContainer">
+      <button class="btn btn-outline" onclick="startCamera()">� Web Camera</button>
+      <button class="btn btn-outline" onclick="startRemoteCamera()">📱 Remote Phone Camera</button>
+    </div>
+
+    <div class="panel hidden" id="qrPanel" style="margin-top: 1rem; text-align: center;">
+      <h3 style="margin-bottom: 0.5rem; font-size: 14px;">Scan with your phone to take a photo</h3>
+      <div id="qrcode" style="display: inline-block; padding: 1rem; background: white; border-radius: var(--radius-sm); border: 1px solid var(--border);"></div>
+      <p style="font-size: 12px; color: var(--muted); margin-top: 0.5rem;">Waiting for photo from phone...</p>
+      <div class="actions" style="justify-content: center;">
+        <button class="btn btn-outline" onclick="stopRemoteCamera()">Cancel</button>
+      </div>
+    </div>
+
+    <div class="panel hidden" id="cameraPanel" style="margin-top: 1rem; text-align: center;">
+      <video id="cameraVideo" autoplay playsinline style="max-width: 100%; border-radius: var(--radius-sm); border: 1px solid var(--border); margin-bottom: 0.5rem;"></video>
+      <canvas id="cameraCanvas" style="display: none;"></canvas>
+      <div class="actions" style="justify-content: center; margin-top: 0.5rem;">
+        <button class="btn btn-primary" onclick="snapPhoto()">📸 Snap Photo</button>
+        <button class="btn btn-outline" onclick="stopCamera()">Cancel</button>
+      </div>
+    </div>
+
+    <div class="status" id="s1Status">
+      <div class="status-dot" id="s1Dot"></div>
+      <span id="s1Text"></span>
+    </div>
+  </div>
+
+  <!-- ── STEP 2: Crop ── -->
+  <div id="step2" class="hidden">
+    <div class="panel">
+      <div class="panel-title">crop your photo — drag the box to reposition, drag corners to resize</div>
+      <div style="text-align:center; position:relative; display:inline-block; width:100%;">
+        <div style="display:flex; justify-content:center;">
+          <div class="crop-container" id="cropContainer">
+            <img id="cropImg" src="" alt="crop">
+            <div class="crop-box" id="cropBox">
+              <div class="crop-handle tl" data-dir="tl"></div>
+              <div class="crop-handle tr" data-dir="tr"></div>
+              <div class="crop-handle bl" data-dir="bl"></div>
+              <div class="crop-handle br" data-dir="br"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="actions">
+        <button class="btn btn-primary" onclick="goStep3()">confirm crop →</button>
+        <button class="btn btn-outline" onclick="goStep1()">↺ re-upload</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── STEP 3: Customize ── -->
+  <div id="step3" class="hidden">
+    <div class="panel">
+      <div class="panel-title">customize</div>
+      <div class="opt-grid" style="grid-template-columns: 1fr 1fr 1fr 1fr; margin-bottom: 1.5rem;">
+        <div class="opt-field">
+          <label>background color</label>
+          <select id="bgColorSelect" onchange="selectBgDrop(this.value)">
+            <option value="white">White</option>
+            <option value="gray">Gray</option>
+            <option value="blue">Blue</option>
+            <option value="black">Black</option>              <option value="#ffff00">Yellow</option>
+              <option value="#008000">Green</option>
+              <option value="#ffa500">Orange</option>
+              <option value="#800080">Purple</option>
+              <option value="#ffc0cb">Pink</option>
+              <option value="#008080">Teal</option>
+              <option value="#000080">Navy</option>
+              <option value="#800000">Maroon</option>
+              <option value="#00ffff">Cyan</option>
+              <option value="#00ff00">Lime</option>          </select>
+        </div>
+        <div class="opt-field">
+          <label>text color</label>
+          <select id="textColor" onchange="updatePreview()">
+            <option value="#000000">Black</option>
+            <option value="#ffffff">White</option>
+            <option value="#ff0000">Red</option>
+            <option value="#4372c4">Blue</option>              <option value="#ffff00">Yellow</option>
+              <option value="#008000">Green</option>
+              <option value="#ffa500">Orange</option>
+              <option value="#800080">Purple</option>
+              <option value="#ffc0cb">Pink</option>
+              <option value="#008080">Teal</option>
+              <option value="#000080">Navy</option>
+              <option value="#800000">Maroon</option>
+              <option value="#00ffff">Cyan</option>
+              <option value="#00ff00">Lime</option>          </select>
+        </div>
+        <div class="opt-field">
+          <label>text bg color</label>
+          <select id="textBgColor" onchange="updatePreview()">
+            <option value="none">None</option>
+            <option value="#ffffff">White</option>
+            <option value="#000000">Black</option>
+            <option value="#cccccc">Gray</option>              <option value="#ff0000">Red</option>
+              <option value="#4372c4">Blue</option>
+              <option value="#ffff00">Yellow</option>
+              <option value="#008000">Green</option>
+              <option value="#ffa500">Orange</option>
+              <option value="#800080">Purple</option>
+              <option value="#ffc0cb">Pink</option>
+              <option value="#008080">Teal</option>
+              <option value="#000080">Navy</option>
+              <option value="#800000">Maroon</option>
+              <option value="#00ffff">Cyan</option>
+              <option value="#00ff00">Lime</option>          </select>
+        </div>
+        <div class="opt-field">
+          <label>photo size</label>
+          <select id="photoSizeSelect" onchange="selectSizeDrop(this.value)">
+            <option value="35,45">Default (35×45mm)</option>
+            <option value="25,35">Small (25×35mm)</option>
+          </select>
+          <input type="hidden" id="photoW" value="35">
+          <input type="hidden" id="photoH" value="45">
+        </div>
+      </div>
+      
+      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-bottom: 1.5rem;">
+        <div class="opt-field">
+          <label>text overlay (line 1)</label>
+          <input type="text" id="overlayText" placeholder="e.g. Name (leave blank to skip)">
+        </div>
+        <div class="opt-field">
+          <label>text overlay (line 2)</label>
+          <input type="text" id="overlayText2" placeholder="e.g. Date (leave blank to skip)">
+        </div>
+      </div>
+    </div>
+
+    <!-- Live preview -->
+    <div class="panel">
+      <div class="panel-title">
+        <span>preview</span>
+      </div>
+      <div class="preview-wrap" style="min-height:160px; overflow: auto; align-items: center;">
+        <img id="previewImg" src="" alt="preview" style="max-height:200px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); border: 1px solid var(--border);">
+      </div>
+      <div class="actions">
+        <button class="btn btn-primary" onclick="goStep4()">generate print sheet →</button>
+        <button class="btn btn-outline" onclick="goStep2()">← back to crop</button>
+      </div>
+      <div class="status" id="s3Status">
+        <div class="status-dot" id="s3Dot"></div>
+        <span id="s3Text"></span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── STEP 4: Print ── -->
+  <div id="step4" class="hidden">
+    <div class="panel">
+      <div class="panel-title">how many photos on the sheet?</div>
+      <div class="opt-grid">
+        <div class="opt-field">
+          <label>number of photos</label>
+          <input type="number" id="photoCount" placeholder="Enter the vaule" min="1" max="42">
+        </div>
+        <div class="opt-field" style="display:flex;align-items:flex-end;">
+          <button class="btn btn-primary" style="width:100%" onclick="generateSheet()">
+            ⬛ generate A4 sheet
+          </button>
+        </div>
+      </div>
+      <div class="status" id="s4Status">
+        <div class="status-dot" id="s4Dot"></div>
+        <span id="s4Text"></span>
+      </div>
+    </div>
+
+    <div class="panel sheet-preview hidden" id="sheetPanel">
+      <div class="panel-title">print-ready A4 sheet (300 DPI)</div>
+      <img id="sheetImg" src="" alt="sheet">
+      <div class="actions" style="justify-content:center; margin-top:1rem;">
+        <a class="btn btn-primary" id="downloadSheet" href="#" onclick="downloadSheet(event)">↓ download sheet</a>
+        <button class="btn btn-outline" onclick="goStep1()">↺ start over</button>
+        <button class="btn btn-outline" onclick="goStep3()">← back</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="divider"></div>
+  <footer>powered by rembg · fastapi · pillow</footer>
+
+</div><!-- /page -->
+
+<script>
+// ── State ──────────────────────────────────────────────────────────────────
+let originalFile = null;
+let removedBlob  = null;   // bg-removed PNG blob
+let selectedBg   = 'white';
+let cropFrac     = { x: 0.1, y: 0.05, w: 0.8, h: 0.9 };  // fractions 0-1
+let sheetBlob    = null;
+
+// ── Helpers ────────────────────────────────────────────────────────────────
+function setStatus(id, dotId, msg, state) {
+  const bar = document.getElementById(id);
+  const dot = document.getElementById(dotId);
+  const txt = bar.querySelector('span');
+  if (!msg) { bar.classList.remove('visible'); return; }
+  bar.classList.add('visible');
+  txt.textContent = msg;
+  dot.className = 'status-dot' + (state ? ' ' + state : '');
+}
+
+function setStep(n) {
+  [1,2,3,4].forEach(i => {
+    document.getElementById('step'+i).classList.toggle('hidden', i !== n);
+    const sn = document.getElementById('sn'+i);
+    sn.classList.remove('active','done');
+    if (i < n) sn.classList.add('done');
+    else if (i === n) sn.classList.add('active');
+  });
+}
+
+// ── Step 1: Upload & remove BG ─────────────────────────────────────────────
+const dropZone  = document.getElementById('dropZone');
+const fileInput = document.getElementById('fileInput');
+
+dropZone.addEventListener('dragover',  e => { e.preventDefault(); dropZone.classList.add('drag-over'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
+dropZone.addEventListener('drop', e => {
+  e.preventDefault(); dropZone.classList.remove('drag-over');
+  const f = e.dataTransfer.files[0];
+  if (f && f.type.startsWith('image/')) handleFile(f);
+});
+fileInput.addEventListener('change', e => { if (e.target.files[0]) handleFile(e.target.files[0]); });
+
+async function handleFile(file) {
+  document.getElementById('mainHeader').classList.add('hidden');
+  originalFile = file;
+  removedBlob  = null;
+  setStatus('s1Status','s1Dot','Removing background…','loading');
+
+  const fd = new FormData();
+  fd.append('file', file);
+
+  try {
+    const res = await fetch('/remove-bg', { method: 'POST', body: fd });
+    if (!res.ok) throw new Error((await res.json().catch(()=>({detail:'Server error'}))).detail);
+    removedBlob = await res.blob();
+    setStatus('s1Status','s1Dot','Background removed! Now crop your photo.','success');
+    goStep2();
+  } catch(e) {
+    setStatus('s1Status','s1Dot','Error: '+e.message,'error');
+  }
+}
+
+function goStep1() {
+  document.getElementById('mainHeader').classList.remove('hidden');
+  originalFile = null; removedBlob = null; sheetBlob = null;
+  fileInput.value = '';
+  setStatus('s1Status','s1Dot','');
+  setStep(1);
+}
+
+// ── Step 2: Crop ───────────────────────────────────────────────────────────
+function goStep2() {
+  setStep(2);
+  const url = URL.createObjectURL(removedBlob);
+  const img  = document.getElementById('cropImg');
+  img.onload = () => initCrop();
+  img.src = url;
+}
+
+function initCrop() {
+  const img = document.getElementById('cropImg');
+  const box = document.getElementById('cropBox');
+  const iw = img.offsetWidth, ih = img.offsetHeight;
+
+  // Default crop: center 80% wide, 90% tall
+  let bx = iw * 0.1, by = ih * 0.05, bw = iw * 0.8, bh = ih * 0.9;
+
+  function render() {
+    box.style.left   = bx + 'px';
+    box.style.top    = by + 'px';
+    box.style.width  = bw + 'px';
+    box.style.height = bh + 'px';
+    // Store fractions
+    cropFrac = { x: bx/iw, y: by/ih, w: bw/iw, h: bh/ih };
+  }
+  render();
+
+  let drag = null, startX, startY, startBx, startBy, startBw, startBh;
+
+  function onDown(e, type) {
+    e.preventDefault();
+    drag = type;
+    const pt = e.touches ? e.touches[0] : e;
+    startX = pt.clientX; startY = pt.clientY;
+    startBx = bx; startBy = by; startBw = bw; startBh = bh;
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup',   onUp);
+    window.addEventListener('touchmove', onMove, {passive:false});
+    window.addEventListener('touchend',  onUp);
+  }
+
+  function onMove(e) {
+    if (!drag) return;
+    e.preventDefault();
+    const pt = e.touches ? e.touches[0] : e;
+    const dx = pt.clientX - startX, dy = pt.clientY - startY;
+    const MIN = 40;
+    if (drag === 'move') {
+      bx = Math.max(0, Math.min(iw - bw, startBx + dx));
+      by = Math.max(0, Math.min(ih - bh, startBy + dy));
+    } else {
+      if (drag.includes('r')) { bw = Math.max(MIN, Math.min(iw - bx, startBw + dx)); }
+      if (drag.includes('l')) { const nb = Math.max(MIN, startBw - dx); bx = startBx + startBw - nb; bw = nb; }
+      if (drag.includes('b')) { bh = Math.max(MIN, Math.min(ih - by, startBh + dy)); }
+      if (drag.includes('t')) { const nb = Math.max(MIN, startBh - dy); by = startBy + startBh - nb; bh = nb; }
+    }
+    render();
+  }
+
+  function onUp() {
+    drag = null;
+    window.removeEventListener('mousemove', onMove);
+    window.removeEventListener('mouseup',   onUp);
+    window.removeEventListener('touchmove', onMove);
+    window.removeEventListener('touchend',  onUp);
+  }
+
+  box.addEventListener('mousedown',  e => onDown(e, 'move'));
+  box.addEventListener('touchstart', e => onDown(e, 'move'), {passive:false});
+  box.querySelectorAll('.crop-handle').forEach(h => {
+    h.addEventListener('mousedown',  e => { e.stopPropagation(); onDown(e, h.dataset.dir); });
+    h.addEventListener('touchstart', e => { e.stopPropagation(); onDown(e, h.dataset.dir); }, {passive:false});
+  });
+}
+
+// ── Step 3: Customize ──────────────────────────────────────────────────────
+function goStep3() {
+  setStep(3);
+  // Set default date on step 3 if empty
+  const ot2 = document.getElementById('overlayText2');
+  if (!ot2.value) {
+    const d = new Date();
+    ot2.value = d.toLocaleDateString();
+  }
+  updatePreview();
+}
+
+function selectSizeDrop(val) {
+  const [w, h] = val.split(',');
+  document.getElementById('photoW').value = w;
+  document.getElementById('photoH').value = h;
+  updatePreview();
+}
+
+function selectBgDrop(val) {
+  selectedBg = val;
+  updatePreview();
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  document.getElementById('overlayText').addEventListener('input', updatePreview);
+  document.getElementById('overlayText2').addEventListener('input', updatePreview);
+  document.getElementById('textColor').addEventListener('input', updatePreview);
+  document.getElementById('textBgColor').addEventListener('input', updatePreview);
+
+  // Apply colors directly to the dropdown options
+  ['bgColorSelect', 'textColor', 'textBgColor'].forEach(id => {
+    const select = document.getElementById(id);
+    if (!select) return;
+    Array.from(select.options).forEach(opt => {
+      if (opt.value && opt.value !== 'none') {
+        opt.style.backgroundColor = opt.value;
+        // Basic contrasting text color logic
+        let val = opt.value;
+        if (['black', 'blue', '#000000', '#000080', '#800000', '#800080', '#008000', '#008080'].includes(val)) {
+          opt.style.color = 'white';
+        } else {
+          opt.style.color = 'black';
+        }
+      }
+    });
+    
+    // Update the main select element background automatically on change
+    const updateSelectBg = () => {
+      if (select.value === 'none') {
+        select.style.backgroundColor = '';
+        select.style.color = '';
+      } else {
+        select.style.backgroundColor = select.value;
+        select.style.color = ['black', 'blue', '#000000', '#000080', '#800000', '#800080', '#008000', '#008080'].includes(select.value) ? 'white' : 'black';
+      }
+    };
+    select.addEventListener('change', updateSelectBg);
+    updateSelectBg(); // initialize
+  });
+});
+
+async function updatePreview() {
+  if (!removedBlob) return;
+  const fd = buildFormData();
+  fd.append('preview', 'true');
+  try {
+    const res = await fetch('/compose-passport', { method: 'POST', body: fd });
+    if (!res.ok) return;
+    const blob = await res.blob();
+    document.getElementById('previewImg').src = URL.createObjectURL(blob);
+  } catch(e) {}
+}
+
+function buildFormData() {
+  const fd = new FormData();
+  fd.append('file', removedBlob, 'photo.png');
+  fd.append('crop_x', cropFrac.x);
+  fd.append('crop_y', cropFrac.y);
+  fd.append('crop_w', cropFrac.w);
+  fd.append('crop_h', cropFrac.h);
+  fd.append('bg_color', selectedBg);
+  fd.append('text', document.getElementById('overlayText')?.value || '');
+  fd.append('text2', document.getElementById('overlayText2')?.value || '');
+  fd.append('text_color', document.getElementById('textColor')?.value || '#000000');
+  fd.append('text_bg_color', document.getElementById('textBgColor')?.value || 'none');
+  fd.append('photo_w_mm', document.getElementById('photoW')?.value || 35);
+  fd.append('photo_h_mm', document.getElementById('photoH')?.value || 45);
+  fd.append('count', document.getElementById('photoCount')?.value || 5);
+  return fd;
+}
+
+// ── Step 4: Print ──────────────────────────────────────────────────────────
+function goStep4() {
+  setStep(4);
+  setStatus('s4Status','s4Dot','');
+  document.getElementById('sheetPanel').classList.add('hidden');
+}
+
+async function generateSheet() {
+  const count = parseInt(document.getElementById('photoCount').value) || 5;
+  setStatus('s4Status','s4Dot','Generating print sheet…','loading');
+  document.getElementById('sheetPanel').classList.add('hidden');
+
+  const fd = buildFormData();
+  try {
+    const res = await fetch('/compose-passport', { method: 'POST', body: fd });
+    if (!res.ok) throw new Error('Server error');
+    sheetBlob = await res.blob();
+    const url = URL.createObjectURL(sheetBlob);
+    document.getElementById('sheetImg').src = url;
+    document.getElementById('sheetPanel').classList.remove('hidden');
+    setStatus('s4Status','s4Dot','Sheet ready! Download or print below.','success');
+  } catch(e) {
+    setStatus('s4Status','s4Dot','Error: '+e.message,'error');
+  }
+}
+
+function downloadSheet(e) {
+  e.preventDefault();
+  if (!sheetBlob) return;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(sheetBlob);
+  a.download = 'passport-sheet.jpg';
+  a.click();
+}
+
+// ── Camera Feature ─────────────────────────────────────────────────────────
+let cameraStream = null;
+
+async function startCamera() {
+  const video = document.getElementById('cameraVideo');
+  const panel = document.getElementById('cameraPanel');
+  const btnContainer = document.getElementById('cameraButtonContainer');
+  const dropZone = document.getElementById('dropZone');
+
+  try {
+    cameraStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false });
+    video.srcObject = cameraStream;
+    panel.classList.remove('hidden');
+    btnContainer.classList.add('hidden');
+    dropZone.classList.add('hidden');
+  } catch (err) {
+    alert("Could not access camera: " + err.message);
+  }
+}
+
+function stopCamera() {
+  if (cameraStream) {
+    cameraStream.getTracks().forEach(track => track.stop());
+    cameraStream = null;
+  }
+  document.getElementById('cameraPanel').classList.add('hidden');
+  document.getElementById('cameraButtonContainer').classList.remove('hidden');
+  document.getElementById('dropZone').classList.remove('hidden');
+}
+
+function snapPhoto() {
+  const video = document.getElementById('cameraVideo');
+  const canvas = document.getElementById('cameraCanvas');
+  const ctx = canvas.getContext('2d');
+
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+  ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+  canvas.toBlob((blob) => {
+    const file = new File([blob], "camera-photo.jpg", { type: "image/jpeg" });
+    stopCamera();
+    handleFile(file);
+  }, 'image/jpeg', 0.9);
+}
+
+// ── Remote Phone Camera ────────────────────────────────────────────────────
+let remotePolling = null;
+
+async function startRemoteCamera() {
+  document.getElementById('cameraButtonContainer').classList.add('hidden');
+  document.getElementById('dropZone').classList.add('hidden');
+  document.getElementById('qrPanel').classList.remove('hidden');
+
+  const qrcodeDiv = document.getElementById('qrcode');
+  qrcodeDiv.innerHTML = '';
+  
+  try {
+    const res = await fetch('/api/remote-session');
+    const data = await res.json();
+    const sessionId = data.session_id;
+
+    // Build the remote url using the server's local IP to ensure phone can connect
+    const host = window.location.hostname === 'localhost' ? data.ip : window.location.hostname;
+    const port = window.location.port ? ':' + window.location.port : '';
+    const protocol = window.location.protocol;
+    const remoteUrl = `${protocol}//${host}${port}/remote.html?session_id=${sessionId}`;
+    
+    new QRCode(qrcodeDiv, {
+      text: remoteUrl,
+      width: 200,
+      height: 200
+    });
+
+    pollRemoteStatus(sessionId);
+  } catch(e) {
+    alert("Failed to start remote session: " + e.message);
+    stopRemoteCamera();
+  }
+}
+
+function stopRemoteCamera() {
+  if (remotePolling) clearTimeout(remotePolling);
+  document.getElementById('qrPanel').classList.add('hidden');
+  document.getElementById('cameraButtonContainer').classList.remove('hidden');
+  document.getElementById('dropZone').classList.remove('hidden');
+}
+
+async function pollRemoteStatus(sessionId) {
+  try {
+    const res = await fetch(`/remote-status/${sessionId}`);
+    if (!res.ok) throw new Error("session lost");
+    const data = await res.json();
+
+    if (data.status === 'uploaded') {
+      const pRes = await fetch(`/remote-photo/${sessionId}`);
+      const blob = await pRes.blob();
+      const file = new File([blob], "remote-photo.jpg", { type: blob.type });
+      stopRemoteCamera();
+      handleFile(file);
+      return; // done
+    }
+  } catch(e) {
+    console.error(e);
+  }
+  // keep polling
+  remotePolling = setTimeout(() => pollRemoteStatus(sessionId), 1500);
+}
+</script>
+</body>
+</html>
